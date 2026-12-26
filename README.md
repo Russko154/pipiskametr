@@ -43,7 +43,7 @@
 
 ### 1. Клонирование и зависимости
 ```bash
-git clone https://github.com/Russko154/pipiskametr.git
+git clone [https://github.com/Russko154/pipiskametr.git](https://github.com/Russko154/pipiskametr.git)
 cd pipiskametr
 python3 -m venv venv
 source venv/bin/activate
@@ -85,6 +85,28 @@ systemctl status pipiskametr --no-pager
 ```
 
 > Если `ALLOWED_CHAT_IDS` не задан, бот запишет предупреждение в лог и будет работать во всех группах, куда его добавят.
+
+### 4. Смена часового пояса (по умолчанию `Asia/Novosibirsk`)
+
+Бот привязывает утренний авто-замер (08:00), окно спавна босса (13:00–22:00) и воскресный налог (18:00) к часовому поясу **`Asia/Novosibirsk` (UTC+7)**.
+
+Чтобы переключить бота на свой регион, откройте `bot.py` и найдите строку:
+
+```python
+NSK_TZ = ZoneInfo("Asia/Novosibirsk")
+```
+
+Замените `"Asia/Novosibirsk"` на нужное название из базы IANA (например: `"Europe/Moscow"`, `"Asia/Almaty"`, `"Asia/Yekaterinburg"`, `"Europe/Berlin"`).
+
+При желании там же ниже можно поправить часы срабатывания:
+* `AUTO_DAILY_HOUR_NSK = 8` — час утреннего авто-замера и титулов дня;
+* `TAX_WEEKDAY_NSK = 6` и `TAX_HOUR_NSK = 18` — день недели (6 = воскресенье) и час налога со сводкой;
+* `BOSS_SPAWN_HOURS_NSK = (13, 22)` — окно авто-спавна босса, бомбы и аирдропа.
+
+После правки перезапустите сервис:
+```bash
+sudo systemctl restart pipiskametr
+```
 
 ## Структура базы данных
 
