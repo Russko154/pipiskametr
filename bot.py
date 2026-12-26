@@ -24,9 +24,15 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 DB_PATH = os.getenv("DB_PATH", "bot_data.db")
 
 _raw_allowed = os.getenv("ALLOWED_CHAT_IDS", "").strip()
-ALLOWED_CHAT_IDS = {
-    int(x.strip()) for x in _raw_allowed.split(",") if x.strip().lstrip("-").isdigit()
-}
+ALLOWED_CHAT_IDS: set[int] = set()
+for _item in _raw_allowed.split(","):
+    _item = _item.strip()
+    if not _item:
+        continue
+    try:
+        ALLOWED_CHAT_IDS.add(int(_item))
+    except ValueError:
+        logging.warning(f"Игнорирую некорректный ID в ALLOWED_CHAT_IDS: {_item!r}")
 
 
 def is_chat_allowed(chat_id: int) -> bool:
@@ -211,7 +217,6 @@ CONTEXT_TRIGGERS = {
 ACHIEVEMENTS = {
     "sniper": ("Снайпер", "Выиграл 5 дуэлей подряд — остальные просто терпилы."),
     "terpila": ("Терпила", "Проиграл 5 дуэлей подряд. Твой хуй уже в кредитах."),
-    "annoyer": ("Достал железяку", "Успел заебать бота так, что он отрезал тебе сантиметры."),
     "mega_win": ("Властелин линейки", "Словил эпический крит и вырос за раз больше чем на 20 см."),
     "mega_fail": ("Безногий снайпер", "Поймал критический провал и лишился куска гордости."),
     "dushnila_king": ("Почётный душнила", "3 раза забрал титул «Душнила дня»."),
@@ -383,6 +388,8 @@ def init_db():
         cur.execute("PRAGMA table_info(active_airdrop)")
         if "event_id" not in {r[1] for r in cur.fetchall()}:
             cur.execute("ALTER TABLE active_airdrop ADD COLUMN event_id INTEGER DEFAULT 0")
+        # R-04: очищаем зависшие legacy-аирдропы без event_id, чтобы не блокировали спавн
+        cur.execute("DELETE FROM active_airdrop WHERE COALESCE(event_id, 0) = 0")
 
         cur.execute("""
             CREATE TABLE IF NOT EXISTS chat_state (
@@ -518,11 +525,15 @@ def grant_achievement(cur: sqlite3.Cursor, chat_id: int, user_id: int, code: str
     return f"🏅 <b>Новая ачивка:</b> {name} — <i>{desc}</i>"
 
 
-# F-03: экранирование HTML в отображаемом имени и username
+# R-01: разделяем сырое имя для обычного текста и экранированное для HTML-сообщений
 def format_name(full_name: str, username: str | None) -> str:
     if username:
-        return f"@{html.escape(username, quote=False)}"
-    return html.escape(full_name or "Безымянный", quote=False)
+        return f"@{username}"
+    return full_name or "Безымянный"
+
+
+def format_name_html(full_name: str, username: str | None) -> str:
+    return html.escape(format_name(full_name, username), quote=False)
 
 
 def find_user_by_username(chat_id: int, username: str):
@@ -542,7 +553,7 @@ def get_user_display(chat_id: int, user_id: int) -> str:
         cur = conn.cursor()
         cur.execute("SELECT full_name, username FROM users WHERE chat_id=? AND user_id=?", (chat_id, user_id))
         row = cur.fetchone()
-    return format_name(row[0], row[1]) if row else f"ID {user_id}"
+    return format_name_html(row[0], row[1]) if row else f"ID {user_id}"
 
 
 def make_hp_bar(hp: int, max_hp: int, width: int = 10) -> str:
@@ -606,6 +617,13 @@ async def chat_and_cleanup_middleware(handler, event: Message, data):
     if cmd and not event.from_user:
         return
 
+    # R-06: удаляем сообщение с командой ДО проверки антифлуда, чтобы спам не оставался в чате
+    if cmd and event.chat.type in ("group", "supergroup"):
+        try:
+            await event.delete()
+        except Exception:
+            pass
+
     # Лёгкий антифлуд на команды (F-08)
     if cmd and event.from_user:
         key = (event.chat.id, event.from_user.id)
@@ -614,13 +632,6 @@ async def chat_and_cleanup_middleware(handler, event: Message, data):
         if loop_ts - last_ts < THROTTLE_SEC:
             return
         _last_action_ts[key] = loop_ts
-
-    # Удаляем сообщение с командой, чтобы не засорять чат
-    if cmd and event.chat.type in ("group", "supergroup"):
-        try:
-            await event.delete()
-        except Exception:
-            pass
 
     return await handler(event, data)
 
@@ -784,7 +795,7 @@ async def run_daily_auto_grow(chat_id: int):
 
         for uid, fn, un, length, max_len, debuff, debuff_until, last_pity in users:
             max_len = max_len or 0
-            name = format_name(fn, un)
+            name = format_name_html(fn, un)
             active_debuff = debuff if (debuff and debuff_until and debuff_until >= today_iso) else None
             tag = ""
             ach_list = []
@@ -925,7 +936,7 @@ async def run_daily_auto_titles(chat_id: int):
                 (chat_id, cid, title_label),
             )
             cnt = cur.fetchone()[0]
-            lines.append(f"• {title_label} — <b>{format_name(cfn, cun)}</b>")
+            lines.append(f"• {title_label} — <b>{format_name_html(cfn, cun)}</b>")
             if cnt >= 3 and title_key == "dushnila":
                 a = grant_achievement(cur, chat_id, cid, "dushnila_king")
                 if a:
@@ -952,6 +963,7 @@ async def cmd_steal(message: Message):
     chat_id = message.chat.id
     thief = message.from_user
     thief_name = format_name(thief.full_name, thief.username)
+    thief_name_html = format_name_html(thief.full_name, thief.username)
     today_iso = today_nsk().isoformat()
     ensure_user(chat_id, thief.id, thief.full_name, thief.username)
 
@@ -962,7 +974,7 @@ async def cmd_steal(message: Message):
             target = find_user_by_username(chat_id, p)
             break
     if not target:
-        await message.answer(f"{thief_name}, укажи жертву: <code>/steal @ivan</code>", parse_mode="HTML")
+        await message.answer(f"{thief_name_html}, укажи жертву: <code>/steal @ivan</code>", parse_mode="HTML")
         return
 
     vic_id, vic_fn, vic_un, vic_len, vic_deb, vic_deb_u = target
@@ -1014,7 +1026,7 @@ async def cmd_steal(message: Message):
             conn.commit()
             txt = (
                 f"🥷 <b>УСПЕШНЫЙ ГОП-СТОП!</b>\n"
-                f"{thief_name} втихую отжал <b>{amount} см</b> у {format_name(vic_fn, vic_un)}!"
+                f"{thief_name_html} втихую отжал <b>{amount} см</b> у {format_name_html(vic_fn, vic_un)}!"
             )
             if ach:
                 txt += f"\n{ach}"
@@ -1027,7 +1039,7 @@ async def cmd_steal(message: Message):
             conn.commit()
             txt = (
                 f"🚨 <b>СПАЛИЛСЯ, КРЫСА!</b>\n"
-                f"{thief_name} пытался обнести {format_name(vic_fn, vic_un)}, "
+                f"{thief_name_html} пытался обнести {format_name_html(vic_fn, vic_un)}, "
                 f"получил по рукам и потерял <b>-{fine} см</b>!"
             )
     await message.answer(txt, parse_mode="HTML")
@@ -1043,6 +1055,7 @@ async def cmd_give(message: Message):
     chat_id = message.chat.id
     sender = message.from_user
     s_name = format_name(sender.full_name, sender.username)
+    s_name_html = format_name_html(sender.full_name, sender.username)
     ensure_user(chat_id, sender.id, sender.full_name, sender.username)
 
     parts = message.text.split()
@@ -1058,7 +1071,7 @@ async def cmd_give(message: Message):
 
     if not target or not amount or amount < 2:
         await message.answer(
-            f"{s_name}, пример: <code>/give @ivan 5</code> (минимум 2 см, бот берёт комиссию).",
+            f"{s_name_html}, пример: <code>/give @ivan 5</code> (минимум 2 см, бот берёт комиссию).",
             parse_mode="HTML",
         )
         return
@@ -1097,7 +1110,7 @@ async def cmd_give(message: Message):
         conn.commit()
 
     await message.answer(
-        f"💸 {s_name} скинул <b>{received} см</b> для {format_name(rec_fn, rec_un)}.\n"
+        f"💸 {s_name_html} скинул <b>{received} см</b> для {format_name_html(rec_fn, rec_un)}.\n"
         f"<i>(Бот забрал {fee} см на чай — спасибо, мелкохуй.)</i>",
         parse_mode="HTML",
     )
@@ -1166,14 +1179,14 @@ async def cb_shop(callback: CallbackQuery):
                 "UPDATE users SET length = length - ?, debuff='lube', debuff_until=? WHERE chat_id=? AND user_id=?",
                 (cost, until, chat_id, user.id),
             )
-            msg = f"💦 {format_name(user.full_name, user.username)} купил <b>Смазку</b> за 10 см! Следующий авто-замер пойдёт как по маслу."
+            msg = f"💦 {format_name_html(user.full_name, user.username)} купил <b>Смазку</b> за 10 см! Следующий авто-замер пойдёт как по маслу."
         else:
             until = (today + timedelta(days=2)).isoformat()
             cur.execute(
                 "UPDATE users SET length = length - ?, debuff='immunity', debuff_until=? WHERE chat_id=? AND user_id=?",
                 (cost, until, chat_id, user.id),
             )
-            msg = f"🛡 {format_name(user.full_name, user.username)} купил <b>Бронежилет</b> за 20 см! Иммунитет до {until}."
+            msg = f"🛡 {format_name_html(user.full_name, user.username)} купил <b>Бронежилет</b> за 20 см! Иммунитет до {until}."
         conn.commit()
 
     await callback.answer("Куплено!", show_alert=False)
@@ -1187,6 +1200,7 @@ async def cmd_sabotage(message: Message):
     chat_id = message.chat.id
     sender = message.from_user
     s_name = format_name(sender.full_name, sender.username)
+    s_name_html = format_name_html(sender.full_name, sender.username)
     ensure_user(chat_id, sender.id, sender.full_name, sender.username)
 
     parts = message.text.split()
@@ -1196,7 +1210,7 @@ async def cmd_sabotage(message: Message):
             target = find_user_by_username(chat_id, p)
             break
     if not target:
-        await message.answer(f"{s_name}, пример: <code>/sabotage @ivan</code> (стоит 15 см).", parse_mode="HTML")
+        await message.answer(f"{s_name_html}, пример: <code>/sabotage @ivan</code> (стоит 15 см).", parse_mode="HTML")
         return
 
     vic_id, vic_fn, vic_un, _, vic_deb, vic_deb_u = target
@@ -1237,7 +1251,7 @@ async def cmd_sabotage(message: Message):
         conn.commit()
 
     await message.answer(
-        f"🧪 <b>ПОДСТАВА!</b> {s_name} подкинул {format_name(vic_fn, vic_un)} "
+        f"🧪 <b>ПОДСТАВА!</b> {s_name_html} подкинул {format_name_html(vic_fn, vic_un)} "
         f"дебаф «<b>{DEBUFF_NAMES[new_deb]}</b>» до {until}!",
         parse_mode="HTML",
     )
@@ -1253,6 +1267,7 @@ async def cmd_snitch(message: Message):
     chat_id = message.chat.id
     sender = message.from_user
     s_name = format_name(sender.full_name, sender.username)
+    s_name_html = format_name_html(sender.full_name, sender.username)
     ensure_user(chat_id, sender.id, sender.full_name, sender.username)
 
     parts = message.text.split()
@@ -1263,7 +1278,7 @@ async def cmd_snitch(message: Message):
             break
     if not target:
         await message.answer(
-            f"{s_name}, укажи, кого обосрать: <code>/snitch @ivan</code> (стоит {SNITCH_COST} см).",
+            f"{s_name_html}, укажи, кого обосрать: <code>/snitch @ivan</code> (стоит {SNITCH_COST} см).",
             parse_mode="HTML",
         )
         return
@@ -1294,7 +1309,7 @@ async def cmd_snitch(message: Message):
     ]])
     await bot.send_message(
         chat_id,
-        random.choice(SNITCH_PHRASES).format(target=format_name(vic_fn, vic_un)),
+        random.choice(SNITCH_PHRASES).format(target=format_name_html(vic_fn, vic_un)),
         reply_markup=kb,
         parse_mode="HTML",
     )
@@ -1419,7 +1434,7 @@ async def cb_airdrop_grab(callback: CallbackQuery):
     chat_id = callback.message.chat.id
     user = callback.from_user
     ensure_user(chat_id, user.id, user.full_name, user.username)
-    name = format_name(user.full_name, user.username)
+    name = format_name_html(user.full_name, user.username)
 
     with db_connect() as conn:
         cur = conn.cursor()
@@ -1498,7 +1513,7 @@ async def spawn_bomb(chat_id: int) -> bool:
         msg = await bot.send_message(
             chat_id,
             f"💣 <b>ГОРЯЧАЯ КАРТОШКА!</b>\n"
-            f"У {format_name(h_fn, h_un)} в трусах тикает петарда!\n"
+            f"У {format_name_html(h_fn, h_un)} в трусах тикает петарда!\n"
             f"Осталось {BOMB_DURATION_MIN} мин. Кто останется с ней — теряет <b>-{BOMB_DAMAGE} см</b>!",
             reply_markup=bomb_keyboard(event_id),
             parse_mode="HTML",
@@ -1591,8 +1606,8 @@ async def cb_bomb_pass(callback: CallbackQuery):
     await callback.answer("Фух, скинул!", show_alert=False)
     await callback.message.edit_text(
         f"💣 <b>ГОРЯЧАЯ КАРТОШКА!</b>\n"
-        f"{format_name(user.full_name, user.username)} ловко перекинул петарду в трусы к "
-        f"<b>{format_name(new_fn, new_un)}</b>!\n"
+        f"{format_name_html(user.full_name, user.username)} ловко перекинул петарду в трусы к "
+        f"<b>{format_name_html(new_fn, new_un)}</b>!\n"
         f"Осталось примерно <b>{mins_left} мин.</b>",
         reply_markup=bomb_keyboard(event_id),
         parse_mode="HTML",
@@ -1783,7 +1798,7 @@ async def cb_boss_hit(callback: CallbackQuery):
             conn.commit()
             txt = (
                 f"☠️ <b>ТРУДОВИК ПОВЕРЖЕН!</b>\n"
-                f"{format_name(user.full_name, user.username)} нанёс добивающий удар ({hit_label})!\n\n"
+                f"{format_name_html(user.full_name, user.username)} нанёс добивающий удар ({hit_label})!\n\n"
                 f"🗣 <i>«{random.choice(BOSS_DEFEAT_PHRASES)}»</i>\n\n"
                 f"Награда: всем ударившим <b>+4 см</b>, добившему <b>+6 см</b>!"
             )
@@ -1800,7 +1815,7 @@ async def cb_boss_hit(callback: CallbackQuery):
             await callback.message.edit_text(
                 f"👹 <b>НАБЕГ НА ЛИНЕЙКУ!</b>\n"
                 f"HP: <code>[{bar}]</code> <b>{new_hp} / {max_hp} см</b>\n\n"
-                f"Последний удар: {format_name(user.full_name, user.username)} — {hit_label}\n"
+                f"Последний удар: {format_name_html(user.full_name, user.username)} — {hit_label}\n"
                 f"<i>(ударов осталось: {left})</i>\n\n"
                 f"🗣 <i>{boss_quote}</i>",
                 reply_markup=boss_keyboard(event_id),
@@ -1960,6 +1975,7 @@ async def cmd_roulette(message: Message):
     user = message.from_user
     chat_id = message.chat.id
     u_name = format_name(user.full_name, user.username)
+    u_name_html = format_name_html(user.full_name, user.username)
     today_iso = today_nsk().isoformat()
     ensure_user(chat_id, user.id, user.full_name, user.username)
 
@@ -1988,7 +2004,7 @@ async def cmd_roulette(message: Message):
             new_len = max(0, length - loss)
             ach = grant_achievement(cur, chat_id, user.id, "roulette_fail")
             text = (
-                f"💥 <b>БАХ!</b> {u_name} поймал пулю!\n"
+                f"💥 <b>БАХ!</b> {u_name_html} поймал пулю!\n"
                 f"Потерял половину (<b>-{loss} см</b>). Осталось: <b>{new_len} см</b>."
             )
         else:
@@ -1997,7 +2013,7 @@ async def cmd_roulette(message: Message):
             ach = grant_achievement(cur, chat_id, user.id, "roulette_win")
             text = (
                 f"😅 <b>Щёлк!</b> Повезло, патрон мимо!\n"
-                f"{u_name} забирает <b>+{gain} см</b>. Теперь: <b>{new_len} см</b>."
+                f"{u_name_html} забирает <b>+{gain} см</b>. Теперь: <b>{new_len} см</b>."
             )
 
         cur.execute(
@@ -2047,6 +2063,7 @@ async def cmd_battle(message: Message):
     chat_id = message.chat.id
     attacker = message.from_user
     att_name = format_name(attacker.full_name, attacker.username)
+    att_name_html = format_name_html(attacker.full_name, attacker.username)
     ensure_user(chat_id, attacker.id, attacker.full_name, attacker.username)
 
     parts = message.text.split()
@@ -2061,7 +2078,7 @@ async def cmd_battle(message: Message):
             if not found:
                 # F-03: экранируем p в HTML
                 await message.answer(
-                    f"{att_name}, не нашёл <b>{html.escape(p, quote=False)}</b> в базе этого чата.",
+                    f"{att_name_html}, не нашёл <b>{html.escape(p, quote=False)}</b> в базе этого чата.",
                     parse_mode="HTML",
                 )
                 return
@@ -2084,7 +2101,7 @@ async def cmd_battle(message: Message):
 
     if defender_id is None:
         await message.answer(
-            f"{att_name}, укажи соперника через <code>@username</code>!\n"
+            f"{att_name_html}, укажи соперника через <code>@username</code>!\n"
             f"Пример: <code>/battle @ivan 10</code> или <code>/battle @ivan all</code>",
             parse_mode="HTML",
         )
@@ -2128,6 +2145,10 @@ async def cmd_battle(message: Message):
             conn.rollback()
             await message.answer(f"🛡 {att_name}, у соперника иммунитет, дуэль отменяется.")
             return
+        if def_debuff == "edem" and def_deb_until and def_deb_until >= today_iso:
+            conn.rollback()
+            await message.answer(f"{att_name}, у соперника «Отёк», он не может участвовать в дуэлях.")
+            return
         if att_debuff == "edem" and att_deb_until and att_deb_until >= today_iso:
             conn.rollback()
             await message.answer(f"{att_name}, у тебя «Отёк», какие дуэли? Посиди на скамейке.")
@@ -2143,7 +2164,7 @@ async def cmd_battle(message: Message):
             if diff_min < BATTLE_COOLDOWN_MIN:
                 wait = int(BATTLE_COOLDOWN_MIN - diff_min) + 1
                 conn.rollback()
-                await message.answer(f"{att_name}, передышка! Следующий батл через <b>{wait} мин.</b>", parse_mode="HTML")
+                await message.answer(f"{att_name_html}, передышка! Следующий батл через <b>{wait} мин.</b>", parse_mode="HTML")
                 return
         if att_len == 0 or def_len == 0:
             conn.rollback()
@@ -2167,7 +2188,7 @@ async def cmd_battle(message: Message):
 
     await message.answer(
         f"⚔️ <b>ВЫЗОВ НА ДУЭЛЬ!</b>\n"
-        f"1️⃣ {att_name} вызывает 2️⃣ {format_name(defender_name, defender_username)}\n"
+        f"1️⃣ {att_name_html} вызывает 2️⃣ {format_name_html(defender_name, defender_username)}\n"
         f"Ставка: <b>{stake} см</b> (действует {BATTLE_TTL_MIN} мин).\n"
         f"<i>Остальные могут поставить по {BET_AMOUNT} см в тотализаторе!</i>",
         reply_markup=battle_keyboard(battle_id),
@@ -2284,13 +2305,13 @@ async def cb_battle(callback: CallbackQuery):
             conn.commit()
             refund = " (ставки возвращены)" if bets_cnt else ""
             await callback.message.edit_text(
-                f"🐔 {format_name(callback.from_user.full_name, callback.from_user.username)} "
+                f"🐔 {format_name_html(callback.from_user.full_name, callback.from_user.username)} "
                 f"<b>зассал</b> и слился с дуэли!{refund}",
                 parse_mode="HTML",
             )
             return
 
-        # F-04: повторная проверка лимита, кулдауна и дебафов при принятии
+        # F-04 + R-05: повторная проверка лимита, кулдауна и дебафов обеих сторон при принятии
         cur.execute(
             "SELECT full_name, username, length, battles_today, last_battle_ts, last_battle_date, debuff, debuff_until "
             "FROM users WHERE chat_id=? AND user_id=?",
@@ -2311,6 +2332,8 @@ async def cb_battle(callback: CallbackQuery):
             cancel_reason = "У вызывающего ещё идёт передышка после прошлой дуэли."
         elif att_deb == "edem" and att_deb_u and att_deb_u >= today_iso:
             cancel_reason = "У вызывающего активен «Отёк»."
+        elif def_deb == "edem" and def_deb_u and def_deb_u >= today_iso:
+            cancel_reason = "У защитника активен «Отёк»."
         elif def_deb == "immunity" and def_deb_u and def_deb_u >= today_iso:
             cancel_reason = "У защитника появился иммунитет."
 
@@ -2407,10 +2430,10 @@ async def cb_battle(callback: CallbackQuery):
 
     text = (
         f"⚔️ <b>БАТЛ ЗАВЕРШЁН!</b>\n"
-        f"{format_name(att_fn, att_un)} vs {format_name(def_fn, def_un)}\n"
+        f"{format_name_html(att_fn, att_un)} vs {format_name_html(def_fn, def_un)}\n"
         f"Ставка: <b>{actual_stake} см</b>.\n\n"
-        f"🏆 Победил: <b>{format_name(win_fn, win_un)}</b> и отжал +{actual_stake} см у "
-        f"{format_name(lose_fn, lose_un)}!"
+        f"🏆 Победил: <b>{format_name_html(win_fn, win_un)}</b> и отжал +{actual_stake} см у "
+        f"{format_name_html(lose_fn, lose_un)}!"
     )
     if extras:
         text += "\n\n" + "\n".join(extras)
@@ -2452,7 +2475,7 @@ async def cmd_me(message: Message):
     ach_str = "\n".join(f"• {ACHIEVEMENTS[c][0]}" for c in achs if c in ACHIEVEMENTS) if achs else "пока нет"
 
     text = (
-        f"👤 <b>Карточка {format_name(user.full_name, user.username)}</b>\n"
+        f"👤 <b>Карточка {format_name_html(user.full_name, user.username)}</b>\n"
         f"Размер: <b>{ln} см</b> (рекорд: {mx} см)\n"
         f"Дуэли: <b>{bw} побед / {bl} поражений</b>\n"
         f"Титулы: {titles_str}\n"
@@ -2480,7 +2503,7 @@ def render_top(chat_id: int, mode: str) -> str:
             )
             rows = cur.fetchall()
             lines = ["<b>🏆 Топ-10 по размеру:</b>"]
-            lines += [f"{i}. {format_name(fn, un)} — <b>{ln} см</b>" for i, (fn, un, ln) in enumerate(rows, 1)] or ["Пока пусто."]
+            lines += [f"{i}. {format_name_html(fn, un)} — <b>{ln} см</b>" for i, (fn, un, ln) in enumerate(rows, 1)] or ["Пока пусто."]
         elif mode == "month":
             mp = now_nsk().strftime("%Y-%m")
             cur.execute("""
@@ -2492,7 +2515,7 @@ def render_top(chat_id: int, mode: str) -> str:
             """, (chat_id, f"{mp}%"))
             rows = cur.fetchall()
             lines = ["<b>📅 Топ титулов за месяц:</b>"]
-            lines += [f"{i}. {format_name(fn, un)} — <b>{c} раз(а)</b>" for i, (fn, un, c) in enumerate(rows, 1)] or ["Пока пусто."]
+            lines += [f"{i}. {format_name_html(fn, un)} — <b>{c} раз(а)</b>" for i, (fn, un, c) in enumerate(rows, 1)] or ["Пока пусто."]
         else:
             cur.execute("""
                 SELECT u.full_name, u.username, COUNT(th.id) as cnt
@@ -2503,7 +2526,7 @@ def render_top(chat_id: int, mode: str) -> str:
             """, (chat_id,))
             rows = cur.fetchall()
             lines = ["<b>👑 Топ титулов за всё время:</b>"]
-            lines += [f"{i}. {format_name(fn, un)} — <b>{c} раз(а)</b>" for i, (fn, un, c) in enumerate(rows, 1)] or ["Пока пусто."]
+            lines += [f"{i}. {format_name_html(fn, un)} — <b>{c} раз(а)</b>" for i, (fn, un, c) in enumerate(rows, 1)] or ["Пока пусто."]
     return "\n".join(lines)
 
 
@@ -2608,8 +2631,8 @@ async def apply_leader_tax_and_digest(chat_id: int):
             )
             parts.append(
                 f"💸 <b>НАЛОГ НА РОСКОШЬ!</b>\n"
-                f"С лидера {format_name(top[1], top[2])} списано 10% (<b>{tax} см</b>) и отдано в фонд бедных — "
-                f"{format_name(bot_u[1], bot_u[2])}!"
+                f"С лидера {format_name_html(top[1], top[2])} списано 10% (<b>{tax} см</b>) и отдано в фонд бедных — "
+                f"{format_name_html(bot_u[1], bot_u[2])}!"
             )
 
         # Сводка недели
@@ -2620,7 +2643,7 @@ async def apply_leader_tax_and_digest(chat_id: int):
         )
         loser = cur.fetchone()
         if loser:
-            digest.append(f"• Главный лузер в дуэлях: <b>{format_name(loser[0], loser[1])}</b> ({loser[2]} пораж.)")
+            digest.append(f"• Главный лузер в дуэлях: <b>{format_name_html(loser[0], loser[1])}</b> ({loser[2]} пораж.)")
 
         cur.execute(
             "SELECT full_name, username, (week_steals + week_snitches) AS rat FROM users WHERE chat_id=? AND (week_steals + week_snitches) > 0 ORDER BY rat DESC LIMIT 1",
@@ -2628,7 +2651,7 @@ async def apply_leader_tax_and_digest(chat_id: int):
         )
         rat = cur.fetchone()
         if rat:
-            digest.append(f"• Крыса недели (steal + snitch): <b>{format_name(rat[0], rat[1])}</b> ({rat[2]} раз)")
+            digest.append(f"• Крыса недели (steal + snitch): <b>{format_name_html(rat[0], rat[1])}</b> ({rat[2]} раз)")
 
         cur.execute(
             "SELECT full_name, username, week_boss_dmg FROM users WHERE chat_id=? AND week_boss_dmg > 0 ORDER BY week_boss_dmg DESC LIMIT 1",
@@ -2636,7 +2659,7 @@ async def apply_leader_tax_and_digest(chat_id: int):
         )
         slayer = cur.fetchone()
         if slayer:
-            digest.append(f"• Любимчик трудовика (урон боссу): <b>{format_name(slayer[0], slayer[1])}</b> ({slayer[2]} см)")
+            digest.append(f"• Любимчик трудовика (урон боссу): <b>{format_name_html(slayer[0], slayer[1])}</b> ({slayer[2]} см)")
 
         if len(digest) > 1:
             parts.append("\n".join(digest))
@@ -2696,7 +2719,7 @@ async def check_expired_events():
                 ach = grant_achievement(cur, chat_id, holder_id, "bomber")
                 cur.execute("SELECT full_name, username FROM users WHERE chat_id=? AND user_id=?", (chat_id, holder_id))
                 u_row = cur.fetchone()
-                name = format_name(u_row[0], u_row[1]) if u_row else f"ID {holder_id}"
+                name = format_name_html(u_row[0], u_row[1]) if u_row else f"ID {holder_id}"
                 txt = f"💥 <b>БАБАХ!</b> Петарда рванула в трусах у {name}! Минус <b>-{BOMB_DAMAGE} см</b>."
                 if ach:
                     txt += f"\n{ach}"
