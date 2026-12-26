@@ -43,7 +43,7 @@
 
 ### 1. Подготовка проекта
 ```bash
-git clone [https://github.com/](https://github.com/)<ваш-логин>/tg_rofl_bot.git
+git clone [https://github.com/](https://github.com/)Russko154/tg_rofl_bot.git
 cd tg_rofl_bot
 python3 -m venv venv
 source venv/bin/activate
