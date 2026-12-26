@@ -56,4 +56,125 @@
 | `/roulette` | Русская рулетка (1 раз в день) |
 | `/steal @user` | Попытка кражи (1 раз в день) |
 | `/give @user N` | Перевод сантиметров с комиссией |
-| `/shop` | Чёр
+| `/shop` | Чёрный рынок (Смазка, Бронежилет) |
+| `/sabotage @user` | Накинуть дебаф другу (15 см) |
+| `/snitch @user` | Анонимный донос (5 см) |
+| `/boss` | Запустить рейд-босса (если ещё не было сегодня) |
+| `/bomb` | Запустить «Горячую картошку» |
+| `/mutiny` | Начать бунт против бота (нужно 3 голоса) |
+
+## Требования к серверу (VPS)
+
+* **ОС:** Ubuntu 22.04 / 24.04 (или любой современный Linux с `systemd`)
+* **CPU / RAM / Disk:** 1 vCPU, 512 МБ–1 ГБ RAM, 5–10 ГБ SSD (бот потребляет ~150 МБ RAM)
+* **ПО:** Python 3.11+, `venv`, доступ к `api.telegram.org`
+
+## Установка и запуск
+
+### 1. Клонирование и зависимости
+```bash
+git clone [https://github.com/Russko154/pipiskametr.git](https://github.com/Russko154/pipiskametr.git)
+cd pipiskametr
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Настройка в Telegram
+1. Создайте бота через `@BotFather` и получите `BOT_TOKEN`.
+2. В `@BotFather` выполните `/setprivacy` → выберите бота → `Disable`, чтобы бот видел текстовые триггеры в группе.
+3. Добавьте бота в группу (с правами администратора для автоудаления команд) и узнайте ID чата командой `/chatid`.
+
+### 3. Запуск через `systemd`
+Создайте файл `/etc/systemd/system/pipiskametr.service` (если клонировали не в `/root`, замените пути на свои):
+
+```ini
+[Unit]
+Description=Pipiskametr Telegram Bot
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/pipiskametr
+ExecStart=/root/pipiskametr/venv/bin/python /root/pipiskametr/bot.py
+Restart=always
+RestartSec=5
+Environment=BOT_TOKEN=ВАШ_ТОКЕН_ОТ_BOTFATHER
+Environment=ALLOWED_CHAT_IDS=-1001234567890
+Environment=DB_PATH=/root/pipiskametr/bot_data.db
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Примените и запустите:
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now pipiskametr
+systemctl status pipiskametr --no-pager
+```
+
+> Если `ALLOWED_CHAT_IDS` не задан, бот запишет предупреждение в лог и будет работать во всех группах, куда его добавят.
+
+### 4. Смена часового пояса (по умолчанию `Asia/Novosibirsk`)
+
+Бот привязывает утренний авто-замер (08:00), окно спавна босса (13:00–22:00) и воскресный налог (18:00) к часовому поясу **`Asia/Novosibirsk` (UTC+7)**.
+
+Чтобы переключить бота на свой регион, откройте `bot.py` и найдите строку:
+
+```python
+NSK_TZ = ZoneInfo("Asia/Novosibirsk")
+```
+
+Замените `"Asia/Novosibirsk"` на нужное название из базы IANA (например: `"Europe/Moscow"`, `"Asia/Almaty"`, `"Asia/Yekaterinburg"`, `"Europe/Berlin"`).
+
+При желании там же ниже можно поправить часы срабатывания:
+* `AUTO_DAILY_HOUR_NSK = 8` — час утреннего авто-замера и титулов дня;
+* `TAX_WEEKDAY_NSK = 6` и `TAX_HOUR_NSK = 18` — день недели (6 = воскресенье) и час налога со сводкой;
+* `BOSS_SPAWN_HOURS_NSK = (13, 22)` — окно авто-спавна босса, бомбы и аирдропа.
+
+После правки перезапустите сервис:
+```bash
+sudo systemctl restart pipiskametr
+```
+
+### 5. Адаптация под размер и активность чата
+
+По умолчанию баланс настроен под небольшую компанию (**~5 активных участников**). Все ключевые константы находятся в верхней части `bot.py`:
+
+```python
+BOSS_HP_MIN = 55              # Минимальное HP рейд-босса
+BOSS_HP_MAX = 83              # Максимальное HP рейд-босса
+BOSS_HIT_COOLDOWN_SEC = 180   # Кулдаун между ударами по боссу (сек)
+BOSS_DURATION_MIN = 120       # Время на убийство босса (мин)
+
+MUTINY_NEEDED = 3             # Сколько голосов нужно для успешного бунта
+MUTINY_DURATION_MIN = 30      # Время голосования за бунт (мин)
+
+CONTEXT_COOLDOWN_SEC = 120    # Пауза между контекстными ответами бота (сек)
+```
+
+Рекомендуемые ориентиры (в среднем один удар по боссу наносит ~5–6 см урона, у каждого игрока по 2–3 удара):
+
+| Активных участников | `BOSS_HP_MIN` / `BOSS_HP_MAX` | `MUTINY_NEEDED` | `CONTEXT_COOLDOWN_SEC` |
+| :--- | :--- | :--- | :--- |
+| **3–4 человека** | `35` / `55` | `2` | `120–180` |
+| **5–7 человек** *(по умолчанию)* | `55` / `83` | `3` | `120` |
+| **10–15 человек** | `110` / `160` | `5–6` | `90–120` |
+| **20+ человек** | `200` / `320` | `8–10` | `180–300` *(чтобы не спамил)* |
+
+Если в чате много людей и босса убивают слишком быстро, можно также уменьшить `BOSS_DURATION_MIN` (например, до `60`) или увеличить `BOSS_HIT_COOLDOWN_SEC` (до `300`).
+
+После любых правок перезапустите сервис:
+```bash
+sudo systemctl restart pipiskametr
+```
+
+## Структура базы данных
+
+Все таблицы создаются автоматически при первом старте в `init_db()` (SQLite). При обновлениях используются только аддитивные миграции (`ALTER TABLE ... ADD COLUMN`), существующая база `bot_data.db` не затирается.
+
+---
+
+*Бот разработан при поддержке ИИ-ассистента Gemini.*
+````[cite: 1, 2]
