@@ -42,9 +42,45 @@
 ## Установка и запуск
 
 ### 1. Подготовка проекта
-```bash
-git clone [https://github.com/](https://github.com/)Russko154/tg_rofl_bot.git
-cd tg_rofl_bot
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
+    git clone https://github.com/Russko154/pipiskametr.git
+    cd pipiskametr
+    python3 -m venv venv
+    source venv/bin/activate
+    pip install -r requirements.txt
+
+### 2. Настройка в Telegram
+1. Создайте бота через `@BotFather` и получите `BOT_TOKEN`.
+2. В `@BotFather` выполните `/setprivacy` → выберите бота → `Disable`, чтобы бот видел текстовые триггеры в группе.
+3. Добавьте бота в группу (желательно с правами администратора для удаления сообщений с `/`‑командами) и узнайте ID чата командой `/chatid`.
+
+### 3. Запуск через `systemd`
+Создайте файл `/etc/systemd/system/tg_rofl_bot.service`:
+
+    [Unit]
+    Description=Telegram Rofl Bot
+    After=network.target
+
+    [Service]
+    Type=simple
+    WorkingDirectory=/root/tg_rofl_bot
+    ExecStart=/root/tg_rofl_bot/venv/bin/python /root/tg_rofl_bot/bot.py
+    Restart=always
+    RestartSec=5
+    Environment=BOT_TOKEN=ВАШ_ТОКЕН_ОТ_BOTFATHER
+    Environment=ALLOWED_CHAT_IDS=-1001234567890
+    Environment=DB_PATH=/root/tg_rofl_bot/bot_data.db
+
+    [Install]
+    WantedBy=multi-user.target
+
+Примените и запустите:
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now tg_rofl_bot
+    systemctl status tg_rofl_bot --no-pager
+
+> Если `ALLOWED_CHAT_IDS` не задан, бот запишет предупреждение в лог и будет работать во всех группах, куда его добавят.
+
+## Структура базы данных
+
+Все таблицы создаются автоматически при старте в `init_db()` (SQLite). При обновлениях используются только аддитивные миграции (`ALTER TABLE ... ADD COLUMN`), существующая база `bot_data.db` не затирается.
