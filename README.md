@@ -176,5 +176,5 @@ sudo systemctl restart pipiskametr
 
 ---
 
-*Бот разработан при поддержке ИИ-ассистента Gemini.*
+*Бот разработан при поддержке ИИ-ассистента Gemini.Аудит DeepSeek и Gemini*
 ````[cite: 1, 2]
