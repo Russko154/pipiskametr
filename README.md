@@ -43,8 +43,53 @@
 
 ### 1. Клонирование и зависимости
 ```bash
-git clone [https://github.com/Russko154/pipiskametr.git](https://github.com/Russko154/pipiskametr.git)
+git clone https://github.com/Russko154/pipiskametr.git
 cd pipiskametr
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
+```
+
+### 2. Настройка в Telegram
+1. Создайте бота через `@BotFather` и получите `BOT_TOKEN`.
+2. В `@BotFather` выполните `/setprivacy` → выберите бота → `Disable`, чтобы бот видел текстовые триггеры в группе.
+3. Добавьте бота в группу (с правами администратора для автоудаления команд) и узнайте ID чата командой `/chatid`.
+
+### 3. Запуск через `systemd`
+Создайте файл `/etc/systemd/system/pipiskametr.service` (если клонировали не в `/root`, замените пути на свои):
+
+```ini
+[Unit]
+Description=Pipiskametr Telegram Bot
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/pipiskametr
+ExecStart=/root/pipiskametr/venv/bin/python /root/pipiskametr/bot.py
+Restart=always
+RestartSec=5
+Environment=BOT_TOKEN=ВАШ_ТОКЕН_ОТ_BOTFATHER
+Environment=ALLOWED_CHAT_IDS=-1001234567890
+Environment=DB_PATH=/root/pipiskametr/bot_data.db
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Примените и запустите:
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now pipiskametr
+systemctl status pipiskametr --no-pager
+```
+
+> Если `ALLOWED_CHAT_IDS` не задан, бот запишет предупреждение в лог и будет работать во всех группах, куда его добавят.
+
+## Структура базы данных
+
+Все таблицы создаются автоматически при первом старте в `init_db()` (SQLite). При обновлениях используются только аддитивные миграции (`ALTER TABLE ... ADD COLUMN`), существующая база `bot_data.db` не затирается.
+
+---
+
+*Бот разработан при поддержке ИИ-ассистента Gemini.*
