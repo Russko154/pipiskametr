@@ -98,6 +98,51 @@ TITLES = {
     "dushnila": "Душнила дня",
 }
 
+TITLES_PHRASES = {
+    "Пидор дня": [
+        "Анализ завершён. {name}, ты официально отправляешься в раздевалку к Dungeon Master. Надевай кожаные перчатки и не задавай лишних вопросов, fucking slave!",
+        "Система проанализировала чат и пришла к выводу, что сегодня очередь {name} отрабатывать fisting на триста баксов.",
+        "Поздравляем, {name}! Из всех пидоров в этом чате рандом сегодня выбрал именно тебя. Гордись, блять, это судьба.",
+        "Барабанная дробь... и главный приз уходит {name}! Снимай штаны, сейчас будем отмечать победу.",
+        "Нейросеть перегрелась, проанализировав историю сообщений {name}, и вынесла однозначный приговор. Поздравляю, fucking slave.",
+        "Сегодня звёзды, ретроградный Меркурий и наш бот единогласно решили: очередь {name} идти в качалку к Dungeon Master.",
+        "{name} сегодня слишком много выёбывался, и карма сработала моментально. Получай титул и не ной.",
+        "Официальное уведомление: гетеросексуальность {name} сегодня приостановлена на 24 часа в связи с плановыми техработами.",
+        "Поздравляем, {name}! Ты выиграл бесплатный абонемент в leather club — он всего в двух кварталах отсюда.",
+        "Рандом — штука бессердечная, но сегодня он попал прямо в точку. Как и будущий напарник {name} по раздевалке.",
+    ],
+    "Красавчик дня": [
+        "Внимание, расступитесь! В чат зашёл настолько охуенный экземпляр, что у сервера аж кулеры задымились. {name}, можешь сегодня вообще ничего не делать, просто существуй.",
+        "Уровень тестостерона и база-содержания в чате пробили потолок. {name}, спустись с небес, дай остальным хотя бы подышать.",
+        "Официально: сегодняшний день принадлежит {name}. Иди и разъеби его так же красиво, как ты выглядишь.",
+        "Внимание, от {name} в чате зафиксирован критический передоз базы. Всем срочно надеть очки, чтобы не ослепнуть от этого сияния.",
+        "{name} настолько хорош, что ему даже не нужно оправдываться за свои косяки. Сегодня закон — это ты.",
+        "Уровень харизмы {name} пробил дно графика и улетел в стратосферу. Завидуйте молча, челядь.",
+        "Бот хотел выбрать кого-то другого, но аура {name} просто не оставила ему шансов. Иди правь этим миром, легенда.",
+        "Если бы у термина «красота» был синоним в словаре, там бы просто висела аватарка {name}. С днём абсолютного превосходства!",
+        "Официально разрешаем {name} сегодня нести любую хуйню — с таким статусом тебе всё сойдёт с рук.",
+        "Снимаем шляпы перед главным альфой этого чата. {name}, можешь идти отдыхать, ты уже выиграл этот день.",
+    ],
+    "Душнила дня": [
+        "Срочно откройте кто-нибудь форточку, у нас тут критическая концентрация «ну вообще-то, если разобраться...» от {name}.",
+        "Бля, {name}, ты бы ещё ГОСТ на шутки сюда прикрепил. Отдохни сегодня от фактов, попей пивка.",
+        "Поздравляем с почётным титулом, {name}! Твои аргументы сегодня настолько душные, что у бота чуть не закончился кислород.",
+        "{name}, мы все очень рады, что ты в курсе всех правил, терминов и ГОСТов, но, пожалуйста, закрой рот и открой форточку.",
+        "В чате резко упал уровень кислорода — сработала сигнализация, и виновник найден. {name}, поздравляем с заслуженной наградой!",
+        "«Вообще-то, если разобраться с точки зрения логики...» — {name}, стоп, хватит! Получи свой титул и дай людям спокойно потупить.",
+        "{name}, тебя случайно не звали на вечеринки только ради того, чтобы ты проверил, правильно ли гости держат вилки?",
+        "Даже у этого бота, который работает на сухом коде, сегодня закружилась голова от душных телег {name}.",
+        "Почётная грамота «Главный зануда всея чата» торжественно вручается {name}. Забирай и не забудь поправить пунктуацию в этом сообщении.",
+        "Если кто-то вдруг захочет поспорить с {name} сегодня — мы заранее выражаем ему свои соболезнования.",
+    ],
+}
+
+GROW_DEBUFF_LABELS = {
+    "edem": "Отёк",
+    "complex": "Комплекс",
+    "curse": "Проклятие",
+}
+
 SNITCH_PHRASES = [
     "Тут на {target} анонимку принесли. Короче, ты редкостный долбоёб, все в чате это знают.",
     "Заказали публичную порку для {target}. Иди нахуй, мелкохуй, даже не спрашивай кто сдал.",
@@ -749,6 +794,17 @@ HELP_TEXTS = {
 async def cmd_help(message: Message):
     await message.answer(HELP_TEXTS["main"], reply_markup=help_keyboard(), parse_mode="HTML")
 
+@dp.message(Command("grow"))
+async def cmd_grow_hint(message: Message):
+    if message.chat.type not in ("group", "supergroup"):
+        return
+    await message.answer(
+        "ℹ️ Ручной замер больше не нужен — я сам каждое утро в <b>08:00 по НСК</b> "
+        "рандомно раскидываю сантиметры всем участникам и раздаю титулы дня.\n"
+        "Посмотреть свой размер можно в /me или /top, а помериться прямо сейчас — через /battle.",
+        parse_mode="HTML",
+    )
+
 
 @dp.callback_query(F.data.startswith("help:"))
 async def cb_help(callback: CallbackQuery):
@@ -760,10 +816,86 @@ async def cb_help(callback: CallbackQuery):
 # ==========================
 # АВТОМАТИЧЕСКИЙ ЗАМЕР И АВТО-ТИТУЛЫ (08:00 НСК)
 # ==========================
+def _pick_grow_comment(delta: int, new_len: int, event_key: str | None, got_pity: bool) -> str:
+    if got_pity:
+        return random.choice([
+            "сочувствую, держи +2 см из жалости и вали плакать.",
+            "бот всплакнул и подкинул +2 см на хлеб.",
+            "пожалел тебя, мелкохуй — вот тебе +2 см.",
+        ])
+    if event_key == "crit":
+        return random.choice([
+            "вот это разгон, линейка чуть не треснула!",
+            "куда тебя так прёт, монстр?",
+        ])
+    if event_key == "fail":
+        return random.choice([
+            "жёстко пробило дно, земля пухом.",
+            "поздравляю, сегодня ты официально пострадал.",
+        ])
+    if event_key == "lube":
+        return random.choice([
+            "смазка отработала как часы, зашло гладко.",
+            "не зря потратился на чёрном рынке!",
+        ])
+    if event_key == "immunity":
+        return random.choice([
+            "поймал броню, теперь тебя не пробить.",
+            "отсиделся под щитом, хитрец.",
+        ])
+    if event_key == "edem":
+        return random.choice([
+            "ещё и отёк поймал — сегодня без дуэлей, отдыхай.",
+            "отёк накрыл, посиди на скамейке.",
+        ])
+    if event_key in ("complex", "curse"):
+        return random.choice([
+            "не твой день, ещё и дебаф прилип.",
+            "жизнь боль, держись там.",
+        ])
+    if delta == 0:
+        return random.choice([
+            "ни туда, ни сюда — стабильное болото.",
+            "линейка даже не шелохнулась.",
+        ])
+    if delta > 0:
+        if new_len >= 40:
+            return random.choice([
+                "и без того длинный, куда тебе ещё?",
+                "зажравшийся лидер, делись давай!",
+            ])
+        if new_len <= 10:
+            return random.choice([
+                "о, проснулся наконец! Так держать.",
+                "маленький шаг к большой мечте.",
+            ])
+        return random.choice([
+            "неплохо насыпало, живи.",
+            "сегодня удача на твоей стороне.",
+        ])
+    # delta < 0
+    if new_len <= 5:
+        return random.choice([
+            "откуда там вообще минусовать?",
+            "с таким запасом в минус уходить особенно больно.",
+        ])
+    if new_len >= 40:
+        return random.choice([
+            "с таким запасом даже не заметишь.",
+            "богатые тоже плачут, но не сильно.",
+        ])
+    return random.choice([
+        "обидный минус, но завтра отыграешься (наверное).",
+        "судьба-злодейка решила тебя осадить.",
+    ])
+
+
 async def run_daily_auto_grow(chat_id: int):
     today = today_nsk()
     today_iso = today.isoformat()
-    lines = ["🌅 <b>УТРЕННИЙ АВТО-ЗАМЕР (08:00 НСК):</b>"]
+    result_lines = []
+    verdict_lines = []
+    ach_lines = []
 
     with db_connect() as conn:
         cur = conn.cursor()
@@ -797,12 +929,13 @@ async def run_daily_auto_grow(chat_id: int):
             max_len = max_len or 0
             name = format_name_html(fn, un)
             active_debuff = debuff if (debuff and debuff_until and debuff_until >= today_iso) else None
-            tag = ""
-            ach_list = []
+            tags = []
+            event_key = None
 
             if active_debuff == "lube":
                 delta = random.randint(5, 18)
-                tag = " 💦(смазка)"
+                tags.append("💦 Смазка")
+                event_key = "lube"
                 cur.execute(
                     "UPDATE users SET debuff=NULL, debuff_until=NULL WHERE chat_id=? AND user_id=?",
                     (chat_id, uid),
@@ -811,24 +944,26 @@ async def run_daily_auto_grow(chat_id: int):
                 roll = random.random() * 100
                 if roll < 3.0:
                     delta = random.randint(21, 35)
-                    tag = " 🚀КРИТ"
-                    a = grant_achievement(cur, chat_id, uid, "mega_win")
-                    if a:
-                        ach_list.append(a)
+                    tags.append("🚀 КРИТ")
+                    event_key = "crit"
+                    if grant_achievement(cur, chat_id, uid, "mega_win"):
+                        ach_lines.append(f"• {name} — <b>{ACHIEVEMENTS['mega_win'][0]}</b>")
                 elif roll < 6.0:
                     if active_debuff == "immunity":
                         delta = random.randint(1, 5)
-                        tag = " 🛡спас"
+                        tags.append("🛡 спас")
+                        event_key = "immunity"
                     else:
                         delta = -random.randint(15, 25)
-                        tag = " 💀ПРОВАЛ"
-                        a = grant_achievement(cur, chat_id, uid, "mega_fail")
-                        if a:
-                            ach_list.append(a)
+                        tags.append("💀 ПРОВАЛ")
+                        event_key = "fail"
+                        if grant_achievement(cur, chat_id, uid, "mega_fail"):
+                            ach_lines.append(f"• {name} — <b>{ACHIEVEMENTS['mega_fail'][0]}</b>")
                 elif roll < 12.0:
                     if active_debuff == "immunity":
                         delta = random.randint(1, 6)
-                        tag = " 🛡спас"
+                        tags.append("🛡 спас")
+                        event_key = "immunity"
                     else:
                         new_deb = random.choice(["edem", "complex", "curse"])
                         until = (today + timedelta(days=random.randint(1, 2))).isoformat()
@@ -837,7 +972,8 @@ async def run_daily_auto_grow(chat_id: int):
                             (new_deb, until, chat_id, uid),
                         )
                         delta = random.randint(-4, 4)
-                        tag = f" 🧪{new_deb}"
+                        tags.append(f"🧪 {GROW_DEBUFF_LABELS[new_deb]}")
+                        event_key = new_deb
                 elif roll < 16.0:
                     until = (today + timedelta(days=2)).isoformat()
                     cur.execute(
@@ -845,29 +981,30 @@ async def run_daily_auto_grow(chat_id: int):
                         (until, chat_id, uid),
                     )
                     delta = random.randint(2, 8)
-                    tag = " 🛡иммун"
-                    a = grant_achievement(cur, chat_id, uid, "immune")
-                    if a:
-                        ach_list.append(a)
+                    tags.append("🛡 Иммунитет")
+                    event_key = "immunity"
+                    if grant_achievement(cur, chat_id, uid, "immune"):
+                        ach_lines.append(f"• {name} — <b>{ACHIEVEMENTS['immune'][0]}</b>")
                 elif roll < 21.0:
                     if active_debuff == "immunity":
                         delta = 0
-                        tag = " 🛡спас"
+                        tags.append("🛡 спас")
+                        event_key = "immunity"
                     else:
                         delta = -random.randint(2, 8)
-                        tag = " 😡бот"
+                        tags.append("😡 бот")
                 else:
                     delta = random.randint(-8, 6) if active_debuff == "curse" else random.randint(-5, 15)
 
             if active_debuff == "complex" and delta > 0:
                 delta = max(1, delta // 2)
-                tag += " (комплекс)"
+                tags.append("Комплекс")
 
-            # Подкрутка из жалости аутсайдеру (0–3 см) не чаще раза в 7 дней
-            pity_note = ""
+            got_pity = False
             if length <= 3 and (not last_pity or (today - date.fromisoformat(last_pity)).days >= 7):
                 delta += 2
-                pity_note = " +2 из жалости"
+                got_pity = True
+                tags.append("+2 из жалости")
                 cur.execute(
                     "UPDATE users SET last_pity_date=? WHERE chat_id=? AND user_id=?",
                     (today_iso, chat_id, uid),
@@ -880,14 +1017,22 @@ async def run_daily_auto_grow(chat_id: int):
                 (new_len, new_max, today_iso, chat_id, uid),
             )
             sign = f"+{delta}" if delta > 0 else str(delta)
-            line = f"• {name}: <b>{sign} см</b> → <b>{new_len} см</b>{tag}{pity_note}"
-            lines.append(line)
-            for a in ach_list:
-                lines.append(f"  {a}")
+            tag_str = f" ({', '.join(tags)})" if tags else ""
+            result_lines.append(f"• {name}: <b>{sign} см</b>{tag_str}")
+
+            comment = _pick_grow_comment(delta, new_len, event_key, got_pity)
+            verdict_lines.append(f"• {name} — {comment}")
 
         conn.commit()
 
-    await bot.send_message(chat_id, "\n".join(lines), parse_mode="HTML")
+    blocks = [
+        "🌅 <b>УТРЕННИЙ АВТО-ЗАМЕР (08:00 НСК):</b>\n\n" + "\n".join(result_lines),
+        "💬 <b>Вердикт:</b>\n" + "\n".join(verdict_lines),
+    ]
+    if ach_lines:
+        blocks.append("🏅 <b>Новые ачивки:</b>\n" + "\n".join(ach_lines))
+
+    await bot.send_message(chat_id, "\n\n".join(blocks), parse_mode="HTML")
 
 
 async def run_daily_auto_titles(chat_id: int):
@@ -916,10 +1061,11 @@ async def run_daily_auto_titles(chat_id: int):
             (chat_id, today_iso, now_utc().isoformat()),
         )
 
-        lines = ["👑 <b>ТИТУЛЫ ДНЯ:</b>"]
-        extras = []
+        title_blocks = []
+        ach_lines = []
         for title_key, title_label in TITLES.items():
             cid, cfn, cun = random.choice(participants)
+            name_html = format_name_html(cfn, cun)
             cur.execute("""
                 INSERT INTO daily_title_by_key (chat_id, title_key, win_date, user_id)
                 VALUES (?, ?, ?, ?)
@@ -936,21 +1082,22 @@ async def run_daily_auto_titles(chat_id: int):
                 (chat_id, cid, title_label),
             )
             cnt = cur.fetchone()[0]
-            lines.append(f"• {title_label} — <b>{format_name_html(cfn, cun)}</b>")
+
+            phrase = random.choice(TITLES_PHRASES[title_label]).format(name=f"<b>{name_html}</b>")
+            title_blocks.append(f"• <b>{title_label}:</b> {phrase}")
+
             if cnt >= 3 and title_key == "dushnila":
-                a = grant_achievement(cur, chat_id, cid, "dushnila_king")
-                if a:
-                    extras.append(a)
+                if grant_achievement(cur, chat_id, cid, "dushnila_king"):
+                    ach_lines.append(f"• {name_html} — <b>{ACHIEVEMENTS['dushnila_king'][0]}</b>")
             elif cnt >= 3 and title_key == "pidor":
-                a = grant_achievement(cur, chat_id, cid, "pidor_king")
-                if a:
-                    extras.append(a)
+                if grant_achievement(cur, chat_id, cid, "pidor_king"):
+                    ach_lines.append(f"• {name_html} — <b>{ACHIEVEMENTS['pidor_king'][0]}</b>")
         conn.commit()
 
-    if extras:
-        lines.append("")
-        lines.extend(extras)
-    await bot.send_message(chat_id, "\n".join(lines), parse_mode="HTML")
+    text = "👑 <b>ТИТУЛЫ ДНЯ:</b>\n\n" + "\n\n".join(title_blocks)
+    if ach_lines:
+        text += "\n\n🏅 <b>Новые ачивки:</b>\n" + "\n".join(ach_lines)
+    await bot.send_message(chat_id, text, parse_mode="HTML")
 
 
 # ==========================
